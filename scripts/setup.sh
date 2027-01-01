@@ -353,7 +353,7 @@ interactive_menu() {
     echo "  1) Full setup"
     echo "  2) Start Ollama"
     echo "  3) Stop Ollama"
-    echo "  4) Start server (custom port)"
+    echo "  4) Start server"
     echo "  5) Stop server"
     echo "  6) Status"
     echo "  q) Quit"
