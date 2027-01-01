@@ -28,4 +28,10 @@ WHISPER_INITIAL_PROMPT = (
 )
 
 # Keep only the most recent turns in the LLM context (single-user app).
-HISTORY_MESSAGE_LIMIT = 8
+# NOTE (measured): trimming the oldest message changes the prompt prefix
+# after the system prompt, which busts Ollama/llama.cpp's prompt cache:
+# baseline turns 1-4 had TTFT ~0.4 s (cache hits), turns 5+ ~3.3 s
+# (full prefill) once the limit of 8 first dropped a message. A limit
+# well above a weekend session's length keeps the prefix stable; the
+# 2048-token context window is the real bound (see notes/latency-log.md).
+HISTORY_MESSAGE_LIMIT = 40
