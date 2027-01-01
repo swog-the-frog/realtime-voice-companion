@@ -26,7 +26,9 @@ def ollama_base_url() -> str:
 class OllamaClient:
     def __init__(self) -> None:
         self.base_url = ollama_base_url()
-        self.model = os.environ.get("LLM_MODEL", "llama3.2:1b")
+        # Q4_K_M on purpose: the plain llama3.2:1b tag is Q8_0 (1.45 GiB
+        # resident) and OOMs alongside Whisper+Piper on a 3.3 GiB machine.
+        self.model = os.environ.get("LLM_MODEL", "llama3.2:1b-instruct-q4_K_M")
         self.keep_alive = os.environ.get("OLLAMA_KEEP_ALIVE", "10m")
         self.num_ctx = int(os.environ.get("LLM_NUM_CTX", "2048"))
         self.num_predict = int(os.environ.get("LLM_NUM_PREDICT", "120"))
