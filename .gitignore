@@ -10,3 +10,4 @@ config.toml
 *.wav
 !scripts/*.wav
 .DS_Store
+*.swp
