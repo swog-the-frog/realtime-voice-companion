@@ -39,6 +39,11 @@ Hold the button (or hold `Space`) to talk, release to send. The page header
 shows per-stage readiness (`/api/health`); each turn adds a row to the
 latency table, and **Copy latency JSON** exports the raw numbers.
 
+`setup.sh` doubles as the service control panel: run `./scripts/setup.sh`
+in a terminal for an interactive menu, or use subcommands — `ollama-start`,
+`ollama-stop`, `server-start [port]` (prompts for a port if omitted),
+`server-stop`, `status`. PIDs and logs live in `.run/` (gitignored).
+
 Headless check without a browser/mic:
 
 ```bash
