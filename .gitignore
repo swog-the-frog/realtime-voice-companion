@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+models/
+.cache/
+.env
+*.wav
+!scripts/*.wav
+.DS_Store
