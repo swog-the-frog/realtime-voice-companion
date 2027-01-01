@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Architecture — Realtime Voice Companion</title>
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .doc h2 { margin-top: 2.2rem; border-bottom: 1px solid #2a2e40; padding-bottom: .3rem; }
+    .doc h3 { margin-top: 1.4rem; }
+    .doc p, .doc li { line-height: 1.55; color: #d6d9e4; }
+    .doc code { background: #2a2e40; border-radius: 4px; padding: 0 .3em; font-size: .92em; }
+    .doc pre {
+      background: #0d0f16; border: 1px solid #2a2e40; border-radius: 8px;
+      padding: 1rem; overflow-x: auto; font-size: .82rem; line-height: 1.45;
+    }
+    .doc table { margin: 1rem 0; }
+    .doc table td, .doc table th { text-align: left; vertical-align: top; }
+    .doc table td:first-child { white-space: nowrap; }
+    .back { display: inline-block; margin-bottom: 1rem; color: #b7a6ff; text-decoration: none; }
+    .back:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+<article class="doc">
+  <a class="back" href="/">← Back to the voice companion</a>
+  <h1>Software architecture</h1>
+  <p>How a press of the talk button becomes spoken audio, which process runs
+  what, and where every millisecond in the latency table comes from. All
+  figures below are measured on this machine (4-core CPU, 3.3 GiB RAM, no
+  GPU); see <code>notes/latency-log.md</code> in the repo for the raw runs.</p>
+
+  <h2>1. The system at a glance</h2>
+  <p>Four processes cooperate per turn. The browser only captures and plays
+  audio; every model lives server-side. There is exactly one server-side
+  application process, plus Ollama's own server (which spawns a llama.cpp
+  runner process when a model is loaded).</p>
+<pre>
+┌─────────────── Chrome (web/) ───────────────┐
+│ getUserMedia mic ─► MediaRecorder           │
+│ playback queue (Audio elements, in order)   │
+│ latency table + timestamps (performance.now)│
+└───────┬───────────────────────────▲─────────┘
+        │ audio blob (one binary    │ JSON events over one WebSocket
+        │ message, ~100–300 KB)     │ (transcript / deltas / WAV chunks)
+┌───────▼───────────────────────────┴─────────┐
+│ App server — FastAPI + uvicorn (server/)    │
+│  ffmpeg subprocess: decode ─► 16 kHz f32    │
+│  faster-whisper (in-process, loaded once)   │
+│  sentence splitter ─► Piper (in-process)    │
+└───────┬───────────────────▲─────────────────┘
+        │ HTTP streaming    │ token chunks
+┌───────▼───────────────────┴─────────────────┐
+│ Ollama server (127.0.0.1:11434)             │
+│  └─ llama.cpp runner: llama3.2:1b Q4_K_M    │
+└─────────────────────────────────────────────┘
+All on one machine. No network, no API keys, nothing leaves localhost.
+</pre>
+
+  <h2>2. One turn, step by step</h2>
+  <ol>
+    <li><strong>Capture (browser).</strong> Holding the button or <kbd>Space</kbd>
+      calls <code>getUserMedia({audio:true})</code> once (permission cached after
+      the first grant) and starts a <code>MediaRecorder</code>. Typical encoding
+      is <code>audio/webm;codecs=opus</code> (~16–32 kbit/s speech). On release,
+      the chunks are joined into one <code>Blob</code>. <em>Stamp: t_release.</em></li>
+    <li><strong>Upload.</strong> The blob's bytes are sent as a single binary
+      message on the <code>/api/turn</code> WebSocket. A 4-second turn is
+      ~10–20 KB raw — upload is ~10 ms on localhost and the least interesting
+      number on the page.</li>
+    <li><strong>Decode (server, ffmpeg subprocess).</strong>
+      <code>server/stt.py:decode_audio</code> pipes the bytes through
+      <code>ffmpeg -f f32le -ac 1 -ar 16000</code>, producing a mono 16 kHz
+      float32 array — exactly what Whisper wants. (~0.15 s; mostly process spawn.)</li>
+    <li><strong>STT (faster-whisper, in-process).</strong>
+      <code>WhisperModel.transcribe</code> with <code>beam_size=1</code>,
+      <code>vad_filter=True</code>, English forced, and an
+      <code>initial_prompt</code> seeding game vocabulary ("Victory Royale,
+      Battle Bus, Jonesy…"). Whisper is batch-per-utterance: there are no
+      partial transcripts. (~1.3 s for a 3–5 s utterance.) The result is sent
+      back as the <code>transcript</code> event and shown immediately.</li>
+    <li><strong>LLM (Ollama, streamed).</strong> The server builds
+      <code>[system prompt, …last ≤40 history messages, user turn]</code> and
+      POSTs to Ollama's <code>/api/chat</code> with <code>stream:true</code>.
+      Tokens stream back over <code>httpx</code>; each is forwarded to the
+      browser as an <code>assistant_delta</code> so the reply text types out live.
+      Warm first-token is ~0.4 s; a cold model load costs ~5 s once.</li>
+    <li><strong>Sentence-splitting → TTS (Piper, in-process).</strong> A small
+      state machine (<code>server/llm.py:SentenceSplitter</code>) watches the
+      token stream and emits each completed sentence (ending in <code>. ! ?</code>)
+      the moment it closes. Each sentence is synthesized to a WAV by Piper and
+      sent as an <code>audio_chunk</code> event — <em>while the LLM is still
+      generating later sentences</em>. This pipelining is worth ~2 s of
+      time-to-first-audio versus generate-everything-then-speak.</li>
+    <li><strong>Playback (browser).</strong> Chunks are decoded from base64 to
+      WAV blobs and played strictly in order via <code>new Audio(url)</code>.
+      The first chunk's <code>onplaying</code> callback stamps
+      <em>t_playing</em>; <code>t_playing − t_release</code> is the headline
+      "time to first audio" in the table.</li>
+    <li><strong>Turn end.</strong> <code>turn_done</code> carries all stage
+      durations; the UI appends the latency row. History (user + assistant) is
+      appended server-side, capped well above a session's length — see §6.</li>
+  </ol>
+  <p>Push-to-talk is locked while a turn is in flight or audio is playing:
+  there is deliberately no barge-in in v1, which keeps the playback queue
+  trivially correct.</p>
+
+  <h2>3. The three models</h2>
+  <table>
+    <thead><tr><th>Stage</th><th>Model</th><th>Size / RAM</th><th>Why this one</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>STT<br><code>server/stt.py</code></td>
+        <td><strong>faster-whisper <code>base</code></strong>, int8 on CPU<br>(CTranslate2 runtime)</td>
+        <td>142 MB on disk<br>~370–550 MiB RSS</td>
+        <td>Best speed/accuracy point on CPU: ~0.5× realtime (5 s speech → ~2.4 s).
+        <code>tiny</code> is faster but shakier; <code>small</code> (~500 MB) roughly
+        doubles STT time here. The int8 quantisation halves memory for negligible
+        accuracy loss on clean speech.</td>
+      </tr>
+      <tr>
+        <td>LLM<br><code>server/llm.py</code></td>
+        <td><strong>Ollama <code>llama3.2:1b-instruct-q4_K_M</code></strong><br>(llama.cpp, GGUF Q4_K_M)</td>
+        <td>807 MB on disk<br>~0.9 GiB resident</td>
+        <td>The plain <code>llama3.2:1b</code> tag turned out to be Q8_0 —
+        1.45 GiB resident — and <strong>OOM-killed the app</strong> next to
+        Whisper+Piper on this 3.3 GiB machine. Q4_K_M halves the footprint;
+        at 1B scale the persona-quality difference vs Q8 is small next to
+        the "it runs at all" difference. <code>num_ctx=2048</code>,
+        <code>num_predict=120</code>, temp 0.75: short spoken replies are a
+        latency feature, not just style.</td>
+      </tr>
+      <tr>
+        <td>TTS<br><code>server/tts.py</code></td>
+        <td><strong>Piper <code>en_US-ryan-medium</code></strong><br>(ONNX runtime, 22 050 Hz)</td>
+        <td>61 MB on disk<br>~220 MiB RSS</td>
+        <td>Fast CPU synthesis (~0.3–0.5 s per sentence, uncontended) and a
+        single-file voice you can swap by path. English-only, one voice —
+        cloning/character voices are explicitly out of weekend scope.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>All three are swappable without code changes: <code>WHISPER_MODEL</code>,
+  <code>LLM_MODEL</code>, <code>PIPER_VOICE</code> environment variables
+  (see <code>README.md</code>). The persona itself is one constant,
+  <code>server/persona.py:SYSTEM_PROMPT</code>; the Fortnite character lives
+  there and nowhere else.</p>
+
+  <h2>4. Libraries and runtimes, and what each actually does</h2>
+  <table>
+    <thead><tr><th>Piece</th><th>Role in this app</th></tr></thead>
+    <tbody>
+      <tr><td>Python 3.12 via <code>uv</code></td>
+      <td>Language runtime for the server. Pinned to 3.12 because the system
+      Python 3.14 had no working ML wheels (faster-whisper's PyAV audio loader
+      crashed outright); <code>uv</code> also manages the venv reproducibly
+      (<code>uv.lock</code>).</td></tr>
+      <tr><td><code>fastapi</code> + <code>starlette</code></td>
+      <td>HTTP routing, the <code>/api/health</code> and <code>/api/reset</code>
+      endpoints, WebSocket handling, and serving <code>web/</code> as static files
+      (this page included).</td></tr>
+      <tr><td><code>uvicorn</code></td>
+      <td>The ASGI server process. One worker, deliberately: model state and
+      conversation history are process-global.</td></tr>
+      <tr><td><code>httpx</code></td>
+      <td>Async HTTP client streaming Ollama's <code>/api/chat</code> tokens.
+      Timeouts: 10 s connect, 180 s read (a stuck LLM must fail visibly, not hang).</td></tr>
+      <tr><td><code>faster-whisper</code> (CTranslate2)</td>
+      <td>Runs Whisper inference. Fed a numpy array from ffmpeg, not a file —
+      which also sidesteps its broken PyAV loader on this stack.</td></tr>
+      <tr><td><code>piper-tts</code> (ONNX Runtime)</td>
+      <td>Loads the voice <code>.onnx</code> once; <code>synthesize_wav</code>
+      renders each sentence to WAV bytes written to an in-memory stream.</td></tr>
+      <tr><td><code>numpy</code></td>
+      <td>The audio interchange format: ffmpeg's raw <code>f32le</code> output
+      becomes a float32 array Whisper consumes directly.</td></tr>
+      <tr><td><code>ffmpeg</code> (system binary)</td>
+      <td>Decodes whatever Chrome recorded (<code>webm/opus</code> usually) to
+      16 kHz mono. Spawned per turn; also used by the smoke test.</td></tr>
+      <tr><td>Browser Web Audio APIs</td>
+      <td><code>getUserMedia</code> + <code>MediaRecorder</code> capture;
+      <code>Audio</code> elements for ordered playback. No frameworks, no build step.</td></tr>
+      <tr><td>Ollama + llama.cpp runner</td>
+      <td>Separate server process that owns the LLM: model download/cache,
+      GGUF inference, prompt caching (§6), and the streaming HTTP API.
+      Kept out-of-process so the app server stays lean and the LLM can be
+      swapped/restarted independently.</td></tr>
+    </tbody>
+  </table>
+
+  <h2>5. The turn protocol (<code>ws://host/api/turn</code>)</h2>
+  <p>One WebSocket per turn. Client → server: one binary message (the audio).
+  Server → client, JSON events in order:</p>
+  <table>
+    <thead><tr><th>Event</th><th>Payload</th><th>When</th></tr></thead>
+    <tbody>
+      <tr><td><code>transcript</code></td><td>text, <code>decode_ms</code>, <code>stt_ms</code></td><td>STT finished</td></tr>
+      <tr><td><code>assistant_delta</code></td><td>text chunk</td><td>per LLM token</td></tr>
+      <tr><td><code>audio_chunk</code></td><td>index, sentence, <code>audio_b64</code>, <code>synth_ms</code></td><td>per completed sentence</td></tr>
+      <tr><td><code>turn_done</code></td><td>full text + all stage durations</td><td>generation finished</td></tr>
+      <tr><td><code>error</code></td><td><code>stage</code> (decode/stt/llm/tts), message</td><td>any failure — always, never a silent hang</td></tr>
+    </tbody>
+  </table>
+  <p><code>GET /api/health</code> reports per-stage readiness (Whisper loaded?
+  Piper loaded? Ollama reachable and model pulled?) and drives the status line
+  on the home page. <code>POST /api/reset</code> clears conversation history.</p>
+
+  <h2>6. Latency: where the milliseconds go, and the cache lesson</h2>
+  <p>Server sends stage <em>durations</em>; the browser adds its own
+  release/playback stamps — no cross-clock arithmetic. Warm-turn budget on
+  this machine: decode ~0.15 s · STT ~1.3 s · LLM first token ~0.4 s ·
+  rest of first sentence ~2.3 s ≈ <strong>4.1 s to first audio</strong>.</p>
+  <p>The one deliberate optimization (full before/after in the latency log):
+  llama.cpp caches the prompt prefix between requests. Trimming old history
+  messages <em>changes the prefix right after the system prompt</em>, busting
+  the cache — measured TTFT went 0.4 s → 3.3 s on every turn after the trim
+  first fired. Raising the retained history to 40 messages (the 2048-token
+  context is the real bound) restored ~0.4 s TTFT all session.</p>
+  <p>By construction, push-to-talk <strong>excludes</strong> endpointing: with
+  hands-free VAD you'd add the endpointer's silence-wait (commonly 0.5–1.5 s)
+  before STT even starts. Quote these numbers accordingly.</p>
+
+  <h2>7. Memory budget (the binding constraint)</h2>
+  <p>This VM has 3.3 GiB RAM and no swap. Steady state with all stages warm:
+  app server with Whisper+Piper ≈ 0.55 GiB, Ollama runner ≈ 0.9 GiB, plus the
+  OS/browser — it fits, with little headroom. That is why model
+  <em>quantisation choices are architecture here</em>, not tuning details:
+  the Q8_0 LLM variant alone (1.45 GiB) OOM-killed the combined stack.
+  Models load once at startup; Ollama is pinned to 1 loaded model and
+  <code>keep_alive: 10m</code> so it neither reloads per turn nor carries
+  multiple models.</p>
+
+  <h2>8. Failure behaviour</h2>
+  <ul>
+    <li><strong>Mic denied / unavailable</strong> — named browser error on the page.</li>
+    <li><strong>Too-short or silent audio</strong> — decode/STT stage errors, distinct messages.</li>
+    <li><strong>Ollama down or model missing</strong> — health line flags it before you talk; turns error with the stage and remedy in the message.</li>
+    <li><strong>Anything else</strong> — caught per-turn, reported as <code>error</code> with stage + exception; the page re-enables the button. A 120 s client timeout guards against a wedged socket.</li>
+  </ul>
+
+  <h2>9. Explicitly not here (by design)</h2>
+  <p>Barge-in/interruption, hands-free VAD, streaming partial transcripts,
+  persona/settings UI, chat persistence, auth, non-localhost deployment.
+  The turn boundary is the button release; everything else follows from
+  keeping that one decision simple and measurable.</p>
+
+  <p style="margin-top:2.5rem"><a class="back" href="/">← Back to the voice companion</a></p>
+</article>
+</body>
+</html>
