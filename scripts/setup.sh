@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Idempotent setup: Python 3.12 venv + deps, Piper voice, Ollama + model,
-# Whisper preload. Safe to re-run. Requires: uv, ffmpeg, curl, zstd, tar.
+# Whisper preload. Model/voice selection comes from config.toml (env vars
+# override, via server/config.py). Safe to re-run.
+# Requires: uv, ffmpeg, curl, zstd, tar.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-LLM_MODEL="${LLM_MODEL:-llama3.2:1b-instruct-q4_K_M}"
-PIPER_VOICE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/medium"
 export OLLAMA_MODELS="${OLLAMA_MODELS:-$PWD/models/ollama}"
 export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"
 
@@ -20,13 +20,36 @@ else
   echo "    config.toml already present, keeping it"
 fi
 
-echo "==> Piper voice (en_US-ryan-medium, ~61 MB)"
-mkdir -p models/piper
-for f in en_US-ryan-medium.onnx en_US-ryan-medium.onnx.json; do
-  if [ ! -s "models/piper/$f" ]; then
-    curl -fsSL -o "models/piper/$f" "$PIPER_VOICE_URL/$f"
-  fi
-done
+echo "==> Effective configuration (config.toml; env vars override)"
+LLM_MODEL="$(uv run python -c 'from server.config import get_config; print(get_config().llm_model)')"
+WHISPER_MODEL="$(uv run python -c 'from server.config import get_config; print(get_config().whisper_model)')"
+PIPER_VOICE_FILE="$(uv run python -c 'from server.config import get_config; print(get_config().piper_voice)')"
+echo "    llm=$LLM_MODEL whisper=$WHISPER_MODEL"
+echo "    piper=$PIPER_VOICE_FILE"
+
+echo "==> Piper voice ($PIPER_VOICE_FILE)"
+VOICE_NAME="$(basename "$PIPER_VOICE_FILE")"
+VOICE_DIR="$(dirname "$PIPER_VOICE_FILE")"
+mkdir -p "$VOICE_DIR"
+if [ ! -s "$PIPER_VOICE_FILE" ] || [ ! -s "$PIPER_VOICE_FILE.json" ]; then
+  # piper-voices layout: <lang>/<locale>/<speaker>/<quality>/<voice>.onnx,
+  # derived from names like en_US-ryan-medium.onnx.
+  STEM="${VOICE_NAME%.onnx}"
+  LOCALE="${STEM%%-*}"
+  REST="${STEM#*-}"
+  SPEAKER="${REST%-*}"
+  QUALITY="${REST##*-}"
+  LANG="${LOCALE%%_*}"
+  VOICE_URL="https://huggingface.co/rhasspy/piper-voices/resolve/main/$LANG/$LOCALE/$SPEAKER/$QUALITY"
+  for suffix in "" ".json"; do
+    f="$VOICE_NAME$suffix"
+    if [ ! -s "$VOICE_DIR/$f" ]; then
+      echo "    downloading $f from $VOICE_URL/$f"
+      curl -fsSL -o "$VOICE_DIR/$f" "$VOICE_URL/$f" \
+        || echo "    WARNING: download failed; place $f in $VOICE_DIR/ manually"
+    fi
+  done
+fi
 
 echo "==> Ollama binary (user-local; no sudo needed)"
 OLLAMA_BIN=""
@@ -58,9 +81,8 @@ fi
 "$OLLAMA_BIN" pull "$LLM_MODEL" >/dev/null
 echo "    model ready: $("$OLLAMA_BIN" list | tail -n +2 | awk '{print $1, $3}')"
 
-echo "==> Whisper preload (${WHISPER_MODEL:-base}, int8)"
-WHISPER_MODEL="${WHISPER_MODEL:-base}" uv run python - <<'PY'
-import os
+echo "==> Whisper preload ($WHISPER_MODEL, int8)"
+uv run python - <<'PY'
 from server.stt import WhisperSTT
 s = WhisperSTT(); s.load()
 print(f"    whisper {s.model_name} ready")
