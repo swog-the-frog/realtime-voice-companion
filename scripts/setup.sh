@@ -12,6 +12,14 @@ export OLLAMA_HOST="${OLLAMA_HOST:-127.0.0.1:11434}"
 echo "==> Python deps (uv, pinned by .python-version)"
 uv sync
 
+echo "==> Config file"
+if [ ! -f config.toml ]; then
+  cp config.example.toml config.toml
+  echo "    created config.toml from config.example.toml (edit to taste)"
+else
+  echo "    config.toml already present, keeping it"
+fi
+
 echo "==> Piper voice (en_US-ryan-medium, ~61 MB)"
 mkdir -p models/piper
 for f in en_US-ryan-medium.onnx en_US-ryan-medium.onnx.json; do

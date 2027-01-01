@@ -7,32 +7,26 @@ is still generating the next one.
 
 from __future__ import annotations
 
-import os
 import re
 from collections.abc import AsyncIterator
 
 import httpx
 
-DEFAULT_BASE_URL = "http://127.0.0.1:11434"
-
-
-def ollama_base_url() -> str:
-    raw = os.environ.get("OLLAMA_HOST", DEFAULT_BASE_URL)
-    if raw.startswith("http://") or raw.startswith("https://"):
-        return raw.rstrip("/")
-    return f"http://{raw}".rstrip("/")
+from server.config import Config, get_config
 
 
 class OllamaClient:
-    def __init__(self) -> None:
-        self.base_url = ollama_base_url()
-        # Q4_K_M on purpose: the plain llama3.2:1b tag is Q8_0 (1.45 GiB
-        # resident) and OOMs alongside Whisper+Piper on a 3.3 GiB machine.
-        self.model = os.environ.get("LLM_MODEL", "llama3.2:1b-instruct-q4_K_M")
-        self.keep_alive = os.environ.get("OLLAMA_KEEP_ALIVE", "10m")
-        self.num_ctx = int(os.environ.get("LLM_NUM_CTX", "2048"))
-        self.num_predict = int(os.environ.get("LLM_NUM_PREDICT", "120"))
-        self.temperature = float(os.environ.get("LLM_TEMPERATURE", "0.75"))
+    def __init__(self, config: Config | None = None) -> None:
+        cfg = config or get_config()
+        self.base_url = cfg.ollama_base_url
+        # Default Q4_K_M on purpose (see server/config.py): the plain
+        # llama3.2:1b tag is Q8_0 (1.45 GiB resident) and OOMs alongside
+        # Whisper+Piper on a 3.3 GiB machine.
+        self.model = cfg.llm_model
+        self.keep_alive = cfg.llm_keep_alive
+        self.num_ctx = cfg.llm_num_ctx
+        self.num_predict = cfg.llm_num_predict
+        self.temperature = cfg.llm_temperature
 
     async def health(self) -> dict:
         """Reachable? Is our model present? (No inference, no RAM cost.)"""

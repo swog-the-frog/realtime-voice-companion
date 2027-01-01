@@ -73,6 +73,7 @@ async function checkHealth() {
     if (!h.llm.reachable) parts.push(`<span class="bad">Ollama unreachable at ${h.llm.model} — run ollama serve</span>`);
     else if (!h.llm.model_present) parts.push(`<span class="bad">model ${h.llm.model} not pulled</span>`);
     else parts.push(`LLM ${h.llm.model}`);
+    if (h.persona) parts.push(`Persona ${h.persona.active}`);
     $("health").innerHTML = parts.join(" · ");
     pttBtn.disabled = false;
     if (!h.llm.reachable || h.stt.error || h.tts.error) {

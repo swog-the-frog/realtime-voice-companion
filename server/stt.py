@@ -7,15 +7,13 @@ installed version is incompatible with faster-whisper 1.2.x here.
 
 from __future__ import annotations
 
-import os
 import subprocess
 import threading
-from pathlib import Path
 
 import numpy as np
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DOWNLOAD_ROOT = PROJECT_ROOT / "models" / "whisper"
+from server.config import Config, get_config
+
 SAMPLE_RATE = 16000
 
 
@@ -39,12 +37,11 @@ def decode_audio(data: bytes) -> np.ndarray:
 
 
 class WhisperSTT:
-    def __init__(self) -> None:
-        self.model_name = os.environ.get("WHISPER_MODEL", "base")
-        self.language = os.environ.get("WHISPER_LANGUAGE", "en") or None
-        self.download_root = os.environ.get(
-            "WHISPER_DOWNLOAD_ROOT", str(DEFAULT_DOWNLOAD_ROOT)
-        )
+    def __init__(self, config: Config | None = None) -> None:
+        cfg = config or get_config()
+        self.model_name = cfg.whisper_model
+        self.language = cfg.whisper_language
+        self.download_root = cfg.whisper_download_root
         self._model = None
         self._lock = threading.Lock()
         self.load_error: str | None = None

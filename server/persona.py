@@ -1,4 +1,9 @@
-"""Persona + prompt constants. Edit the character here, nowhere else."""
+"""Builtin persona defaults.
+
+These constants are the fallback used when config.toml defines no
+profile (see server/config.py). With a config file present, the active
+profile's prompts there win; edit characters in config.toml.
+"""
 
 CHARACTER_NAME = "Jonesy-style Fortnite Battle Royale hero"
 
@@ -35,3 +40,12 @@ WHISPER_INITIAL_PROMPT = (
 # well above a weekend session's length keeps the prefix stable; the
 # 2048-token context window is the real bound (see notes/latency-log.md).
 HISTORY_MESSAGE_LIMIT = 40
+
+# Built-in profile, used when config.toml is absent or omits this profile.
+DEFAULT_PROFILE_NAME = "fortnite"
+BUILTIN_PROFILES = {
+    DEFAULT_PROFILE_NAME: {
+        "system_prompt": SYSTEM_PROMPT,
+        "whisper_prompt": WHISPER_INITIAL_PROMPT,
+    }
+}

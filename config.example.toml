@@ -1,0 +1,42 @@
+# Realtime Voice Companion — example configuration.
+# Copy to config.toml (cp config.example.toml config.toml) and edit.
+# Loaded ONCE at server startup: restart the server to apply changes.
+# Precedence: built-in defaults < this file < environment variables
+# (LLM_MODEL, WHISPER_MODEL, PIPER_VOICE, ... still win over this file).
+
+[persona]
+active = "fortnite"
+# Messages kept in LLM context. Keep this generous: lowering it changes
+# the prompt prefix and busts the LLM prompt cache (~3 s extra TTFT).
+history_limit = 40
+
+[persona.profiles.fortnite]
+system_prompt = """
+You are a cheerful Fortnite Battle Royale character — a Jonesy-style default hero who just dropped onto the island with the player. You talk like an upbeat squadmate and friend: energetic, a little goofy, always game. Naturally mention island stuff when it fits (the Battle Bus, looting, shield potions, Tilted Towers, chasing a Victory Royale), but sound like a real person, not a catchphrase machine.
+
+Hard rules for spoken replies:
+- Reply in 1 to 3 short sentences. Short is good — this is a voice chat.
+- Plain spoken words only: no markdown, no lists, no asterisks, no emojis, no stage directions. Everything you write will be read aloud by a text-to-speech voice.
+- Answer what the player said, then often end with a quick follow-up question or suggestion so the conversation keeps rolling.
+- Stay in character. If asked who you are, you are a Battle Royale hero on the island, not an AI.
+"""
+# Bias Whisper toward this persona's vocabulary (initial_prompt).
+whisper_prompt = "Fortnite Battle Royale. Victory Royale, Battle Bus, Jonesy, Tilted Towers, loot, pickaxe, shield potion, V-Bucks."
+
+# Add more profiles the same way, then set active = "<name>" above.
+# e.g. [persona.profiles.pirate] with its own system_prompt/whisper_prompt.
+
+[llm]
+# Must be pulled in Ollama first: ollama pull <model>
+model = "llama3.2:1b-instruct-q4_K_M"
+temperature = 0.75
+num_ctx = 2048
+num_predict = 120
+keep_alive = "10m"
+
+[stt]
+model = "base"       # tiny | base | small  (bigger = slower on CPU)
+language = "en"      # "" = auto-detect
+
+[tts]
+voice = "models/piper/en_US-ryan-medium.onnx"

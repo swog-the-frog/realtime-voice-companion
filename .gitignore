@@ -5,6 +5,8 @@ __pycache__/
 models/
 .cache/
 .env
+config.toml
+
 *.wav
 !scripts/*.wav
 .DS_Store

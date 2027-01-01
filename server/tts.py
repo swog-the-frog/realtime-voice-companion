@@ -3,20 +3,17 @@
 from __future__ import annotations
 
 import io
-import os
 import threading
 import wave
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_VOICE = PROJECT_ROOT / "models" / "piper" / "en_US-ryan-medium.onnx"
+from server.config import Config, get_config
 
 
 class PiperTTS:
-    def __init__(self) -> None:
-        self.voice_path = Path(
-            os.environ.get("PIPER_VOICE", str(DEFAULT_VOICE))
-        )
+    def __init__(self, config: Config | None = None) -> None:
+        cfg = config or get_config()
+        self.voice_path = Path(cfg.piper_voice)
         self._voice = None
         self._lock = threading.Lock()
         self.load_error: str | None = None

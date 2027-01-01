@@ -20,8 +20,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from server.config import get_config
 from server.llm import OllamaClient, SentenceSplitter
-from server.persona import SYSTEM_PROMPT, WHISPER_INITIAL_PROMPT
 from server.stt import WhisperSTT, decode_audio
 from server.tts import PiperTTS
 
@@ -39,9 +39,13 @@ async def main() -> int:
     ap.add_argument("--wav", default=None, help="transcribe this file instead of synthesizing")
     args = ap.parse_args()
 
-    tts = PiperTTS()
-    stt = WhisperSTT()
-    llm = OllamaClient()
+    cfg = get_config()
+    print(f"[config] persona={cfg.persona_name} llm={cfg.llm_model} "
+          f"whisper={cfg.whisper_model} voice={Path(cfg.piper_voice).name}", flush=True)
+
+    tts = PiperTTS(cfg)
+    stt = WhisperSTT(cfg)
+    llm = OllamaClient(cfg)
 
     print(f"[tts] loading voice {tts.voice_path.name} …", flush=True)
     t0 = time.monotonic(); tts.load()
@@ -63,7 +67,7 @@ async def main() -> int:
     pcm = decode_audio(user_wav)
     decode_s = time.monotonic() - t0
     t0 = time.monotonic()
-    transcript = stt.transcribe(pcm, WHISPER_INITIAL_PROMPT)
+    transcript = stt.transcribe(pcm, cfg.whisper_prompt)
     print(f"[stt] decode {decode_s:.2f}s | transcribe {time.monotonic()-t0:.2f}s | RSS {rss_mib():.0f}MiB", flush=True)
     print(f"[stt] transcript: {transcript!r}", flush=True)
     if not transcript:
@@ -77,7 +81,7 @@ async def main() -> int:
         return 1
 
     messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "system", "content": cfg.system_prompt},
         {"role": "user", "content": transcript},
     ]
     splitter = SentenceSplitter()

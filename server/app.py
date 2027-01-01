@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import os
+import sys
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -25,21 +26,23 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from server.config import ConfigError, get_config
 from server.llm import OllamaClient, SentenceSplitter
-from server.persona import (
-    HISTORY_MESSAGE_LIMIT,
-    SYSTEM_PROMPT,
-    WHISPER_INITIAL_PROMPT,
-)
 from server.stt import WhisperSTT, decode_audio
 from server.tts import PiperTTS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_DIR = PROJECT_ROOT / "web"
 
-stt = WhisperSTT()
-tts = PiperTTS()
-llm = OllamaClient()
+try:
+    CFG = get_config()
+except ConfigError as exc:
+    print(f"configuration error: {exc}", file=sys.stderr)
+    raise SystemExit(2) from exc
+
+stt = WhisperSTT(CFG)
+tts = PiperTTS(CFG)
+llm = OllamaClient(CFG)
 history: list[dict] = []  # single-user, in-memory only
 
 
@@ -77,6 +80,7 @@ async def health():
             "error": tts.load_error,
         },
         "llm": await llm.health(),
+        "persona": {"active": CFG.persona_name, "history_limit": CFG.history_limit},
         "history_turns": len(history) // 2,
     }
 
@@ -116,7 +120,7 @@ async def turn(ws: WebSocket):
         stage = "stt"
         t0 = time.monotonic()
         text = await asyncio.to_thread(
-            stt.transcribe, pcm, WHISPER_INITIAL_PROMPT
+            stt.transcribe, pcm, CFG.whisper_prompt
         )
         stt_ms = _ms(time.monotonic() - t0)
         if not text:
@@ -133,8 +137,8 @@ async def turn(ws: WebSocket):
         )
 
         history.append({"role": "user", "content": text})
-        messages = [{"role": "system", "content": SYSTEM_PROMPT}] + history[
-            -HISTORY_MESSAGE_LIMIT:
+        messages = [{"role": "system", "content": CFG.system_prompt}] + history[
+            -CFG.history_limit:
         ]
 
         stage = "llm"
@@ -181,7 +185,7 @@ async def turn(ws: WebSocket):
         assistant_text = "".join(assistant_parts).strip()
         if assistant_text:
             history.append({"role": "assistant", "content": assistant_text})
-            del history[:-HISTORY_MESSAGE_LIMIT]
+            del history[:-CFG.history_limit]
 
         await ws.send_json(
             {
