@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Realtime Voice Companion</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>🎮 Fortnite Voice Companion</h1>
+    <p class="sub">Hold the button (or hold <kbd>Space</kbd>) to talk, release to send.
+      Everything runs locally: Whisper → Ollama → Piper.</p>
+    <p id="health" class="health">checking local models…</p>
+  </header>
+
+  <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+  <main>
+    <section id="transcript" aria-live="polite"></section>
+
+    <section class="controls">
+      <button id="ptt" type="button" disabled>Hold to talk</button>
+      <p id="status">starting…</p>
+      <div class="secondary">
+        <button id="copy-latency" type="button">Copy latency JSON</button>
+        <button id="reset-chat" type="button">Reset conversation</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Latency per turn</h2>
+      <table id="latency-table">
+        <thead>
+          <tr>
+            <th>Turn</th><th>Decode</th><th>STT</th><th>LLM first token</th>
+            <th>LLM total</th><th>TTS first chunk*</th><th>Time to first audio</th>
+          </tr>
+        </thead>
+        <tbody><tr><td colspan="7" class="empty">No turns yet.</td></tr></tbody>
+      </table>
+      <p class="note">*TTS first chunk is measured from the start of LLM generation
+        (after STT). Time to first audio is measured on this page from button
+        release to audible playback — the end-to-end number.</p>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

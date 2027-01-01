@@ -1,0 +1,49 @@
+:root {
+  color-scheme: dark;
+  --bg: #12141c;
+  --panel: #1c1f2b;
+  --accent: #7c5cff;
+  --accent-hot: #ff5470;
+  --text: #eceef4;
+  --muted: #9aa0b4;
+  --error-bg: #4a1520;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; max-width: 880px; padding: 1.5rem 1rem 3rem;
+  background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+h1 { margin-bottom: .25rem; }
+.sub { color: var(--muted); margin-top: 0; }
+.health { font-size: .85rem; color: var(--muted); }
+.health .bad { color: var(--accent-hot); font-weight: 600; }
+kbd { background: #2a2e40; border-radius: 4px; padding: 0 .35em; }
+.error-banner {
+  background: var(--error-bg); border: 1px solid var(--accent-hot);
+  border-radius: 8px; padding: .75rem 1rem; margin: 1rem 0;
+}
+.hidden { display: none; }
+#transcript { display: flex; flex-direction: column; gap: .6rem; min-height: 6rem; }
+.msg { border-radius: 12px; padding: .6rem .9rem; max-width: 85%; white-space: pre-wrap; }
+.msg.user { background: #26304d; align-self: flex-end; }
+.msg.assistant { background: var(--panel); align-self: flex-start; }
+.msg .who { display: block; font-size: .7rem; text-transform: uppercase; color: var(--muted); margin-bottom: .2rem; }
+.controls { text-align: center; margin: 1.5rem 0; }
+#ptt {
+  font-size: 1.25rem; font-weight: 700; padding: 1.1rem 2.6rem;
+  border: 0; border-radius: 999px; cursor: pointer; user-select: none;
+  touch-action: none; background: var(--accent); color: white;
+}
+#ptt:disabled { background: #3a3f55; cursor: wait; }
+#ptt.recording { background: var(--accent-hot); transform: scale(1.04); }
+#status { color: var(--muted); min-height: 1.2em; }
+.secondary button {
+  background: #2a2e40; color: var(--text); border: 0; border-radius: 8px;
+  padding: .45rem .8rem; margin: 0 .25rem; cursor: pointer;
+}
+table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+th, td { border-bottom: 1px solid #2a2e40; padding: .45rem .5rem; text-align: right; }
+th:first-child, td:first-child { text-align: left; }
+td.empty { text-align: center; color: var(--muted); }
+.note { color: var(--muted); font-size: .8rem; }
