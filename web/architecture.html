@@ -140,11 +140,13 @@ All on one machine. No network, no API keys, nothing leaves localhost.
       </tr>
     </tbody>
   </table>
-  <p>All three are swappable without code changes: <code>WHISPER_MODEL</code>,
-  <code>LLM_MODEL</code>, <code>PIPER_VOICE</code> environment variables
-  (see <code>README.md</code>). The persona itself is one constant,
-  <code>server/persona.py:SYSTEM_PROMPT</code>; the Fortnite character lives
-  there and nowhere else.</p>
+  <p>All three are swappable without code changes via <code>config.toml</code>
+  (loaded once at startup; see <code>config.example.toml</code>) or the
+  <code>WHISPER_MODEL</code> / <code>LLM_MODEL</code> / <code>PIPER_VOICE</code>
+  environment variables, which override the file. Personas are named profiles
+  in that file — <code>[persona] active = "fortnite"</code> picks one — with
+  <code>server/persona.py</code> holding only the built-in fallback defaults
+  used when no file exists.</p>
 
   <h2>4. Libraries and runtimes, and what each actually does</h2>
   <table>

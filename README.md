@@ -64,7 +64,19 @@ uv run python scripts/smoke.py   # synth prompt → transcript → streamed repl
 - **Failures are visible:** mic denied, silent recording, Ollama down, and
   decode/STT/TTS errors each produce a distinct on-page message.
 
-## Configuration (environment variables)
+## Configuration
+
+Settings live in `config.toml` at the repo root — copy `config.example.toml`
+to get started (`./scripts/setup.sh` does this for you). It holds the active
+persona profile (system prompt + Whisper vocabulary), LLM parameters,
+Whisper model, and Piper voice. The file is loaded **once at server
+startup**: restart the server to apply changes (conversation history is
+in-memory, so it resets too — usually what a persona switch wants).
+Precedence: built-in defaults < `config.toml` < environment variables.
+`CONFIG_PATH` can point at an alternate file. A malformed file, wrong
+types, or an unknown persona fail startup with a clear error.
+
+Environment variables (override the file):
 
 | Var | Default | Meaning |
 |---|---|---|
