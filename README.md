@@ -22,27 +22,30 @@ model downloads (~2.3 GB total), Chrome/Chromium. Tooling used:
 notes below if present; Ollama is installed user-locally by the script).
 
 ```bash
-./scripts/setup.sh          # venv (Python 3.12 via uv), Piper voice,
-                            # Ollama + model, Whisper preload. Idempotent.
+./scripts/setup.sh setup        # venv, config.toml, Piper voice, Ollama + model,
+                                # Whisper preload. Idempotent; safe to re-run.
 
+./scripts/setup.sh ollama-start # LLM server (detached; pid/log in .run/)
+./scripts/setup.sh server-start 8080   # app server (prompted for port in the menu)
+
+# Then open http://127.0.0.1:8080 in Chrome and grant microphone access.
+# Stop everything: ./scripts/setup.sh server-stop && ./scripts/setup.sh ollama-stop
+```
+
+Manual equivalent (if you prefer explicit terminals):
+
+```bash
 export OLLAMA_MODELS="$PWD/models/ollama"
-# Terminal 1 — LLM (skip if already running):
-~/.local/opt/ollama/bin/ollama serve
-
-# Terminal 2 — app server (serves the page + WebSocket pipeline):
-uv run python -m server.app
-
-# Then open http://127.0.0.1:8000 in Chrome and grant microphone access.
+ollama serve                           # terminal 1 (skip if already running)
+PORT=8080 uv run python -m server.app  # terminal 2
 ```
 
 Hold the button (or hold `Space`) to talk, release to send. The page header
 shows per-stage readiness (`/api/health`); each turn adds a row to the
 latency table, and **Copy latency JSON** exports the raw numbers.
 
-`setup.sh` doubles as the service control panel: run `./scripts/setup.sh`
-in a terminal for an interactive menu, or use subcommands — `ollama-start`,
-`ollama-stop`, `server-start [port]` (prompts for a port if omitted),
-`server-stop`, `status`. PIDs and logs live in `.run/` (gitignored).
+`./scripts/setup.sh` in a terminal opens an interactive menu with the same
+controls plus `status`. PIDs and logs live in `.run/` (gitignored).
 
 Headless check without a browser/mic:
 
